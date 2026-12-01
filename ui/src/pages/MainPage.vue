@@ -584,8 +584,9 @@ watch([importedFileBytes, importedFileData] as const, ([bytes, data]) => {
         :maxValue="1012"
       >
         <template #tooltip>
-          Minimum memory for the liabilities calculation. Leave empty to size it from the input; a
-          value here only raises the request, never lowers it.
+          The least memory the liabilities calculation will get. Leave it empty and the block picks
+          the amount itself. A value here can only raise the amount the block would pick, never
+          lower it.
         </template>
       </PlNumberField>
     </PlAccordionSection>
