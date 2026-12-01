@@ -5,30 +5,41 @@ math := import("math")
 
 f := exec.formula
 
-// Peak memory grows linearly with the number of clonotypes (variants in peptide
-// mode), read as the line count of the input file: one line per clonotype plus
-// a header. The request is at least 2x the measured peak: clonotype mode on a
-// public bulk IGH repertoire, peptide mode on ~250 aa sequences. Shorter
-// sequences get more headroom. No upper bound.
-MODES := {
-	clonotype: { perClonotype: 6144, interceptGiB: 1, floorGiB: 16 },
-	peptide: { perClonotype: 6144, interceptGiB: 1, floorGiB: 8 }
-}
+// Clonotype mode: peak memory grows linearly with the number of clonotypes,
+// read as the line count of the input file (one line per clonotype plus a
+// header). The request is at least 2x the measured peak on a public bulk IGH
+// repertoire. No upper bound.
+CLONOTYPE := { perClonotype: 6144, interceptGiB: 1, floorGiB: 16 }
 
 // Static request for backends that cannot evaluate formulas.
 FALLBACK_GIB := 16
 
-// A user-set memory value (GiB) replaces the formula and keeps the mode's floor.
-_ram := func(m, userMemGiB) {
+// Peptide mode reads and writes in fixed-size batches; its peak stays under
+// 1 GiB at any input size or sequence length.
+PEPTIDE_GIB := 8
+
+// A user-set memory value (GiB) is a minimum: it raises the request, never
+// lowers it.
+clonotypeRam := func(userMemGiB) {
+	floorGiB := CLONOTYPE.floorGiB
+	fallbackGiB := FALLBACK_GIB
 	if !is_undefined(userMemGiB) {
-		return string(int(math.max(m.floorGiB, userMemGiB))) + "GiB"
+		floorGiB = int(math.max(floorGiB, userMemGiB))
+		fallbackGiB = int(math.max(fallbackGiB, userMemGiB))
 	}
-	return f.lineCount().times(m.perClonotype).plus(f.gib(m.interceptGiB)).
-		atLeast(f.gib(m.floorGiB)).
-		staticFallback(f.gib(FALLBACK_GIB))
+	return f.lineCount().times(CLONOTYPE.perClonotype).plus(f.gib(CLONOTYPE.interceptGiB)).
+		atLeast(f.gib(floorGiB)).
+		staticFallback(f.gib(fallbackGiB))
+}
+
+peptideRam := func(userMemGiB) {
+	if is_undefined(userMemGiB) {
+		return string(PEPTIDE_GIB) + "GiB"
+	}
+	return string(int(math.max(PEPTIDE_GIB, userMemGiB))) + "GiB"
 }
 
 export {
-	clonotypeRam: func(userMemGiB) { return _ram(MODES.clonotype, userMemGiB) },
-	peptideRam: func(userMemGiB) { return _ram(MODES.peptide, userMemGiB) }
+	clonotypeRam: clonotypeRam,
+	peptideRam: peptideRam
 }

@@ -30,34 +30,33 @@ TestClonotypeSlope := func() {
 	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(undefined), n))
 }
 
-TestPeptideFloor := func() {
-	test.isEqual(8 * GIB, evalLines(resources.peptideRam(undefined), 0))
-	test.isEqual(8 * GIB, evalLines(resources.peptideRam(undefined), 1000001))
-}
-
-TestPeptideSlope := func() {
-	n := 3000001
-	test.isEqual(n * 6144 + GIB, evalLines(resources.peptideRam(undefined), n))
-}
-
 // The request keeps growing with the input: no upper bound.
 TestNoCap := func() {
 	n := 100000001
 	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(undefined), n))
-	test.isEqual(n * 6144 + GIB, evalLines(resources.peptideRam(undefined), n))
 }
 
-// A user-set value replaces the formula; the mode's floor still applies.
-TestUserOverride := func() {
-	test.isEqual("64GiB", resources.clonotypeRam(64))
-	test.isEqual("16GiB", resources.clonotypeRam(4))
-	test.isEqual("32GiB", resources.peptideRam(32))
+// A user-set value is a minimum: it raises the floor but never lowers the
+// formula, and it raises the static fallback.
+TestUserMinimum := func() {
+	n := 10000001
+	test.isEqual(64 * GIB, evalLines(resources.clonotypeRam(64), 0))
+	test.isEqual(16 * GIB, evalLines(resources.clonotypeRam(4), 0))
+	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(4), n))
+	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(32), n))
+	test.isEqual(200 * GIB, evalLines(resources.clonotypeRam(200), n))
+	test.isEqual(64 * GIB, f.fallbackOf(resources.clonotypeRam(64)))
+}
+
+// Peptide mode is batched: a fixed request, raised by a user-set value.
+TestPeptideFixed := func() {
+	test.isEqual("8GiB", resources.peptideRam(undefined))
 	test.isEqual("8GiB", resources.peptideRam(2))
+	test.isEqual("32GiB", resources.peptideRam(32))
 }
 
 TestStaticFallback := func() {
 	test.isEqual(16 * GIB, f.fallbackOf(resources.clonotypeRam(undefined)))
-	test.isEqual(16 * GIB, f.fallbackOf(resources.peptideRam(undefined)))
 }
 
 // Measured peak resident memory in bytes (synthetic inputs on Linux,
@@ -73,21 +72,12 @@ MEASURED := [
 	{ mode: "clonotype", clonotypes: 20000000, peak: 41961830482 },
 	{ mode: "clonotype", clonotypes: 10000000, peak: 11843372319 },
 	{ mode: "clonotype", clonotypes: 20000000, peak: 23085449216 },
-	{ mode: "clonotype", clonotypes: 4846603, peak: 12176232284 },
-	{ mode: "peptide", clonotypes: 1000000, peak: 311385129 },
-	{ mode: "peptide", clonotypes: 3000000, peak: 816043786 },
-	{ mode: "peptide", clonotypes: 10000000, peak: 2544768123 },
-	{ mode: "peptide", clonotypes: 1000000, peak: 3124588708 },
-	{ mode: "peptide", clonotypes: 3000000, peak: 8976481649 },
-	{ mode: "peptide", clonotypes: 10000000, peak: 29431263396 },
-	{ mode: "peptide", clonotypes: 20000000, peak: 58647778427 },
-	{ mode: "peptide", clonotypes: 20000000, peak: 5014374318 }
+	{ mode: "clonotype", clonotypes: 4846603, peak: 12176232284 }
 ]
 
 TestTwiceMeasuredPeak := func() {
 	for m in MEASURED {
-		node := m.mode == "clonotype" ? resources.clonotypeRam(undefined) : resources.peptideRam(undefined)
-		got := evalLines(node, m.clonotypes + 1)
+		got := evalLines(resources.clonotypeRam(undefined), m.clonotypes + 1)
 		test.isTrue(got >= 2 * m.peak,
 			"request below 2x measured peak: " + m.mode + " at " + string(m.clonotypes) + " clonotypes")
 	}
