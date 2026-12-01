@@ -14,6 +14,7 @@ Pipeline differences vs the antibody main.py:
 - developability_cost is a flat sum of fixability weights — no region-weight
   term (no regions to weight).
 """
+
 import argparse
 import json
 import re
@@ -22,12 +23,11 @@ import sys
 import polars as pl
 
 from definitions import (
+    _ENGINEERING_FIXABILITIES,
     FIXABILITY_WEIGHTS,
     ORIG_REGEX_LIABILITIES,
     PEPTIDE_LIABILITY_NAMES,
-    _ENGINEERING_FIXABILITIES,
 )
-
 
 _RISK_ORDER = {"None": 0, "Low": 1, "Medium": 2, "High": 3}
 _LEVEL_TO_RISK = {v: k for k, v in _RISK_ORDER.items()}
@@ -60,7 +60,7 @@ def _build_active_rules(
                 "fixability": fix,
             }
 
-    for c in (custom_liabilities or []):
+    for c in custom_liabilities or []:
         name = c.get("name")
         pat = c.get("pattern")
         risk = c.get("riskLevel")
@@ -107,9 +107,7 @@ def _summarize(matches: list[tuple[str, int, str, str]]) -> str:
     """
     if not matches:
         return "None"
-    parts = sorted(
-        f"{name} at pos {pos}" for name, pos, _r, _f in matches
-    )
+    parts = sorted(f"{name} at pos {pos}" for name, pos, _r, _f in matches)
     return "; ".join(parts)
 
 
@@ -148,22 +146,37 @@ def _compute_cost(matches: list[tuple[str, int, str, str]]) -> float:
     return total
 
 
-def run(
-    input_tsv: str,
-    output_tsv: str,
-    use_predefined: bool,
-    disabled_predefined: list[str],
-    custom_liabilities: list[dict],
-) -> None:
-    df = pl.read_csv(input_tsv, separator="\t")
+# File bytes parsed per input batch. Bounds the rows held at once, so peak
+# memory stays flat with input size and sequence length.
+READ_BLOCK_BYTES = 25_000_000
 
-    if "variantKey" not in df.columns or "sequence aa" not in df.columns:
-        raise ValueError(
-            f"peptide_main: expected columns 'variantKey' and 'sequence aa'; got {df.columns}"
-        )
 
-    rules = _build_active_rules(use_predefined, disabled_predefined, custom_liabilities)
+def _read_batches(path: str, block_bytes: int = READ_BLOCK_BYTES):
+    """Yield the input TSV as consecutive frames in file order, each parsed from
+    about `block_bytes` of whole lines (one line at least), all columns as
+    strings. A file with no data rows yields one empty frame with the header's
+    columns.
+    """
+    with open(path, "rb") as file:
+        header = file.readline()
 
+        def parse(lines: bytes) -> pl.DataFrame:
+            return pl.read_csv(header + lines, separator="\t", infer_schema_length=0, has_header=True)
+
+        yielded = False
+        rest = b""
+        while block := file.read(block_bytes):
+            data = rest + block
+            end = data.rfind(b"\n") + 1  # 0 when the block has no line end yet
+            rest = data[end:]
+            if end:
+                yield parse(data[:end])
+                yielded = True
+        if rest or not yielded:
+            yield parse(rest)
+
+
+def _scan_batch(df: pl.DataFrame, rules: list[dict]) -> pl.DataFrame:
     summaries: list[str] = []
     risks: list[str] = []
     costs: list[float] = []
@@ -176,15 +189,38 @@ def run(
     # Echo the peptide aa sequence to the output so the table view shows it
     # alongside the liability columns. Renamed to "peptide_aa" (no space) for
     # cleaner TSV column naming.
-    out = df.select(
+    return df.select(
         "variantKey",
         pl.col("sequence aa").alias("peptide_aa"),
-    ).with_columns([
-        pl.Series("liabilities_summary", summaries, dtype=pl.Utf8),
-        pl.Series("developability_risk", risks, dtype=pl.Utf8),
-        pl.Series("developability_cost", costs, dtype=pl.Float64),
-    ])
-    out.write_csv(output_tsv, separator="\t")
+    ).with_columns(
+        [
+            pl.Series("liabilities_summary", summaries, dtype=pl.Utf8),
+            pl.Series("developability_risk", risks, dtype=pl.Utf8),
+            pl.Series("developability_cost", costs, dtype=pl.Float64),
+        ]
+    )
+
+
+def run(
+    input_tsv: str,
+    output_tsv: str,
+    use_predefined: bool,
+    disabled_predefined: list[str],
+    custom_liabilities: list[dict],
+    block_bytes: int = READ_BLOCK_BYTES,
+) -> None:
+    """Scan each row independently, reading and writing in batches in input
+    row order, so the whole table is never held in memory.
+    """
+    rules = _build_active_rules(use_predefined, disabled_predefined, custom_liabilities)
+
+    with open(output_tsv, "wb") as out:
+        first = True
+        for df in _read_batches(input_tsv, block_bytes):
+            if first and ("variantKey" not in df.columns or "sequence aa" not in df.columns):
+                raise ValueError(f"peptide_main: expected columns 'variantKey' and 'sequence aa'; got {df.columns}")
+            _scan_batch(df, rules).write_csv(out, separator="\t", include_header=first)
+            first = False
 
 
 def _load_json_list(path: str | None, label: str) -> list:

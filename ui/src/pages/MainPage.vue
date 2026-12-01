@@ -584,8 +584,9 @@ watch([importedFileBytes, importedFileData] as const, ([bytes, data]) => {
         :maxValue="1012"
       >
         <template #tooltip>
-          Sets the amount of memory available for the liabilities calculation. Increase for large
-          datasets (&gt;10M sequences).
+          The least memory the liabilities calculation will get. Leave it empty and the block picks
+          the amount itself. A value here can only raise the amount the block would pick, never
+          lower it.
         </template>
       </PlNumberField>
     </PlAccordionSection>

@@ -1,0 +1,84 @@
+// Unit tests for the liabilities RAM request. Pure Tengo — no backend.
+// Run with `pl-tengo test` from workflow/.
+
+test := import("@platforma-sdk/workflow-tengo:test")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+resources := import(":resources")
+
+f := exec.formula
+
+GIB := 1073741824
+
+// Evaluates a formula the way the exec does: resolve metrics against the
+// exec's only input file, then read lineCount from the given value.
+evalLines := func(node, lineCount) {
+	resolved := f.resolveAst(node, {}, ["input.tsv"])
+	resolver := {
+		size: func(files) { return 0 },
+		lineCount: func(files) { return lineCount }
+	}
+	return f.evaluateResource(resolved, resolver, "test")
+}
+
+TestClonotypeFloor := func() {
+	test.isEqual(16 * GIB, evalLines(resources.clonotypeRam(undefined), 0))
+	test.isEqual(16 * GIB, evalLines(resources.clonotypeRam(undefined), 2000001))
+}
+
+TestClonotypeSlope := func() {
+	n := 10000001
+	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(undefined), n))
+}
+
+// The request keeps growing with the input: no upper bound.
+TestNoCap := func() {
+	n := 100000001
+	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(undefined), n))
+}
+
+// A user-set value is a minimum: it raises the floor but never lowers the
+// formula, and it raises the static fallback.
+TestUserMinimum := func() {
+	n := 10000001
+	test.isEqual(64 * GIB, evalLines(resources.clonotypeRam(64), 0))
+	test.isEqual(16 * GIB, evalLines(resources.clonotypeRam(4), 0))
+	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(4), n))
+	test.isEqual(n * 6144 + GIB, evalLines(resources.clonotypeRam(32), n))
+	test.isEqual(200 * GIB, evalLines(resources.clonotypeRam(200), n))
+	test.isEqual(64 * GIB, f.fallbackOf(resources.clonotypeRam(64)))
+}
+
+// Peptide mode is batched: a fixed request, raised by a user-set value.
+TestPeptideFixed := func() {
+	test.isEqual("8GiB", resources.peptideRam(undefined))
+	test.isEqual("8GiB", resources.peptideRam(2))
+	test.isEqual("32GiB", resources.peptideRam(32))
+}
+
+TestStaticFallback := func() {
+	test.isEqual(16 * GIB, f.fallbackOf(resources.clonotypeRam(undefined)))
+}
+
+// Measured peak resident memory in bytes (synthetic inputs on Linux,
+// /usr/bin/time -v; the 4846603-clonotype point is the public bulk IGH repertoire
+// of SRA BioProject PRJNA531326, run on an internal Platforma deployment).
+// Every request is at least 2x its peak.
+MEASURED := [
+	{ mode: "clonotype", clonotypes: 1000000, peak: 1481763717 },
+	{ mode: "clonotype", clonotypes: 3000000, peak: 3811783475 },
+	{ mode: "clonotype", clonotypes: 1000000, peak: 2630667469 },
+	{ mode: "clonotype", clonotypes: 3000000, peak: 6861210255 },
+	{ mode: "clonotype", clonotypes: 10000000, peak: 21474836480 },
+	{ mode: "clonotype", clonotypes: 20000000, peak: 41961830482 },
+	{ mode: "clonotype", clonotypes: 10000000, peak: 11843372319 },
+	{ mode: "clonotype", clonotypes: 20000000, peak: 23085449216 },
+	{ mode: "clonotype", clonotypes: 4846603, peak: 12176232284 }
+]
+
+TestTwiceMeasuredPeak := func() {
+	for m in MEASURED {
+		got := evalLines(resources.clonotypeRam(undefined), m.clonotypes + 1)
+		test.isTrue(got >= 2 * m.peak,
+			"request below 2x measured peak: " + m.mode + " at " + string(m.clonotypes) + " clonotypes")
+	}
+}
