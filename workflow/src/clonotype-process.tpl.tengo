@@ -6,7 +6,6 @@ canonical := import("@platforma-sdk/workflow-tengo:canonical") // Deterministic,
 maps := import("@platforma-sdk/workflow-tengo:maps") // Map helpers
 text := import("text")                                   // Text manipulation utilities
 json := import("json")
-math := import("math")
 
 self.defineOutputs("outputLiabilities", "exportPframe")
 
@@ -16,12 +15,6 @@ self.body(func(args) {
     blockId := args.blockId
     traceLabel := args.traceLabel
 
-	baseMemGiB := 16
-	if !is_undefined(args.mem) {
-		baseMemGiB = args.mem
-	}
-	convMemGiB := string(int(math.max(16, baseMemGiB / 4))) + "GiB"
-	
     params := args.params
     liabilitiesTable := args.liabilitiesTable
     datasetSpec := params.datasetSpec
@@ -386,14 +379,14 @@ self.body(func(args) {
 		liabilitiesTable,
 		"tsv",
 		outputSpecs,
-		{ cpu: 1, mem: convMemGiB }
+		{ cpu: 1 }
 	)
 
 	exportOutput := xsv.importFile(
 		liabilitiesTable,
 		"tsv",
 		exportSpecs,
-        {splitDataAndSpec: true, cpu: 1, mem: convMemGiB}
+        {splitDataAndSpec: true, cpu: 1}
 	)
 
 	// Create the base block-level trace

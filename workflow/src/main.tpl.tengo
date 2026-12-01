@@ -8,7 +8,6 @@ liabilityConfig := import(":liability-config")
 wholeSeqFlags := import(":whole-seq-flags")
 subsetTable := import(":subset-table")
 json := import("json")
-math := import("math")
 
 calculateLiabilitiesTpl := assets.importTemplate(":clonotype-liabilities")
 processTpl := assets.importTemplate(":clonotype-process")
@@ -217,11 +216,6 @@ wf.body(func(args) {
 		traceSpec = f.spec
 	}
 
-	baseMemGiB := 16
-	if !is_undefined(args.mem) {
-		baseMemGiB = args.mem
-	}
-
 	// ───────────────────────────────────────────────────────────────────────
 	// Whole-sequence branch (peptide / amplicon)
 	// ───────────────────────────────────────────────────────────────────────
@@ -321,7 +315,6 @@ wf.body(func(args) {
 		seqTableBuilder := subsetTable.newTableBuilder(filterColumn)
 		seqTableBuilder.setAxisHeader(datasetSpec.axesSpec[1].name, "variantKey")
 		seqTableBuilder.add(columnsWithSequences.getColumn(wholeSeqCol.key), {header: "sequence aa"})
-		seqTableBuilder.mem(string(int(math.max(8, baseMemGiB / 4))) + "GiB")
 		seqTableBuilder.cpu(1)
 		seqTable := seqTableBuilder.build()
 
@@ -351,9 +344,7 @@ wf.body(func(args) {
 			peptideProcessInputs.traceSpec = traceSpec
 			peptideProcessInputs.subset = args.inputFilter
 		}
-		peptideProcess := render.create(peptideProcessTpl, peptideProcessInputs, {
-			metaInputs: { mem: args.mem }
-		})
+		peptideProcess := render.create(peptideProcessTpl, peptideProcessInputs)
 
 		return {
 			outputs: {
@@ -684,7 +675,6 @@ wf.body(func(args) {
 		}
 	}
 
-	seqTableBuilder.mem(string(int(math.max(16, baseMemGiB / 4))) + "GiB")
 	seqTableBuilder.cpu(1)
 	seqTable := seqTableBuilder.build()
 
@@ -736,8 +726,6 @@ wf.body(func(args) {
 		blockId: blockId,
 		traceLabel: args.traceLabel,
 		params: smart.createJsonResource(processParams)
-	}, {
-		metaInputs: { mem: args.mem }
 	})
 
 	outputLiabilities := processResult.output("outputLiabilities", 24 * 60 * 60 * 1000)

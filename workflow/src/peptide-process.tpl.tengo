@@ -7,7 +7,6 @@ xsv := import("@platforma-sdk/workflow-tengo:pframes.xsv")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
 pSpec := import("@platforma-sdk/workflow-tengo:pframes.spec")
 json := import("json")
-math := import("math")
 
 self.defineOutputs("outputLiabilities", "exportPframe")
 
@@ -30,12 +29,6 @@ self.body(func(args) {
     if !is_undefined(args.seqLabel) {
         seqLabel = args.seqLabel
     }
-
-    baseMemGiB := 16
-    if !is_undefined(args.mem) {
-        baseMemGiB = args.mem
-    }
-    convMemGiB := string(int(math.max(8, baseMemGiB / 4))) + "GiB"
 
     variantKeySpec := datasetSpec.axesSpec[1]
 
@@ -162,14 +155,14 @@ self.body(func(args) {
         liabilitiesTable,
         "tsv",
         outputSpecs,
-        { cpu: 1, mem: convMemGiB }
+        { cpu: 1 }
     )
 
     exportOutput := xsv.importFile(
         liabilitiesTable,
         "tsv",
         exportSpecs,
-        { splitDataAndSpec: true, cpu: 1, mem: convMemGiB }
+        { splitDataAndSpec: true, cpu: 1 }
     )
 
     // Trace type matches the antibody pipeline so downstream consumers
