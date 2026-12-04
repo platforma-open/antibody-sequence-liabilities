@@ -1,5 +1,11 @@
 # @platforma-open/milaboratories.antibody-sequence-liabilities
 
+## 6.7.7
+
+### Patch Changes
+
+- 87ab0e3: Update workflow SDK
+
 ## 6.7.6
 
 ### Patch Changes

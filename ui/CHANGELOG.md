@@ -1,5 +1,11 @@
 # @platforma-open/milaboratories.antibody-sequence-liabilities.ui
 
+## 6.7.7
+
+### Patch Changes
+
+- @platforma-open/milaboratories.antibody-sequence-liabilities.model@6.7.7
+
 ## 6.7.6
 
 ### Patch Changes
