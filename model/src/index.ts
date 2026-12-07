@@ -134,6 +134,61 @@ export function labelFromParams(data: BlockData): string {
   });
 }
 
+/** The args the workflow runs with. */
+export function deriveArgs(data: BlockData) {
+  if (!data.inputAnchor) throw new Error("Input anchor is required");
+
+  const customs = data.customLiabilities ?? [];
+  const customNames = customs.map((c) => c.name);
+  if (customNames.length !== new Set(customNames).size)
+    throw new Error("Duplicate custom liability names");
+  for (const c of customs) {
+    if (!c.name || !c.pattern) throw new Error("Custom liability must have name and pattern");
+    if (predefinedLiabilityNames.has(c.name))
+      throw new Error(`"${c.name}" collides with predefined liability name`);
+    try {
+      new RegExp(c.pattern);
+    } catch {
+      throw new Error(`Invalid regex: "${c.pattern}"`);
+    }
+    // Antibody mode: regions selection is required. Whole-sequence modes
+    // (peptide / amplicon): regions unused (whole-sequence regex), so empty
+    // list is valid.
+    // data.modality defaults to undefined until synced; treat as antibody (conservative).
+    const wholeSeq = data.modality === "peptide" || data.modality === "amplicon";
+    if (!wholeSeq && (!c.regions || c.regions.length === 0))
+      throw new Error(`Custom liability "${c.name}" must have at least one region selected`);
+  }
+
+  // Suppressed in whole-sequence modes and canonicalized to biological order, so that
+  // semantically-identical scopes yield identical args bytes and never mark the block stale.
+  const wholeSeqModality = data.modality === "peptide" || data.modality === "amplicon";
+  const selectedRegions = wholeSeqModality ? undefined : data.regions;
+  const regions =
+    selectedRegions && selectedRegions.length > 0
+      ? allRegions.filter((r) => selectedRegions.includes(r))
+      : undefined;
+
+  const params = labelFromParams(data);
+  return {
+    traceLabel:
+      data.customBlockLabel ||
+      (params ? `Sequence Liabilities (${params})` : "Sequence Liabilities"),
+    inputAnchor: data.inputAnchor,
+    // Column-id form (canonical JSON of the PlRef): the workflow stamps this exact string as
+    // the outputs' `pl7.app/inputSubset`. Absent without a filter, so unfiltered args are unchanged.
+    ...(data.filterRef !== undefined && {
+      inputFilter: createGlobalPObjectId(data.filterRef.blockId, data.filterRef.name),
+    }),
+    usePredefinedLiabilities: data.usePredefinedLiabilities,
+    disabledPredefinedLiabilities: data.disabledPredefinedLiabilities,
+    customLiabilities: data.customLiabilities,
+    regions,
+    importFileHandle: data.importFileHandle,
+    mem: data.mem,
+  };
+}
+
 export const dataModel = new DataModelBuilder({ kind })
   .from<BlockDataV1>("v1")
   .upgradeLegacy<OldArgs, OldUiState>(({ args, uiState }) => ({
@@ -143,6 +198,16 @@ export const dataModel = new DataModelBuilder({ kind })
   // v1 stored a label the UI derived from the liability settings; the model now
   // derives it on demand, so the stored copy is dropped.
   .migrate<BlockData>("v2", ({ defaultBlockLabel: _, ...rest }) => rest)
+  // Blocks created before the liability panel existed store no liability
+  // settings, and run as if every predefined rule were on and no custom rule
+  // were set. Writing those values in keeps them when params are applied: an
+  // absent field would take today's defaults, which switch some rules off.
+  .migrate<BlockData>("v3", (data) => ({
+    ...data,
+    usePredefinedLiabilities: data.usePredefinedLiabilities ?? true,
+    disabledPredefinedLiabilities: data.disabledPredefinedLiabilities ?? [],
+    customLiabilities: data.customLiabilities ?? [],
+  }))
   // Defaults only: the model declares `.applyParams(...)` below, so a block built
   // from params is `applyParams(init(), params)`. No dataset, no region scope
   // (scan everything), the predefined rules on as `liabilityTypes` marks them.
@@ -163,59 +228,7 @@ const DATASET_KEY_AXES: ReadonlySet<string> = new Set([
 
 export const platforma = BlockModelV3.create({ dataModel, kind })
 
-  .args((data) => {
-    if (!data.inputAnchor) throw new Error("Input anchor is required");
-
-    const customs = data.customLiabilities ?? [];
-    const customNames = customs.map((c) => c.name);
-    if (customNames.length !== new Set(customNames).size)
-      throw new Error("Duplicate custom liability names");
-    for (const c of customs) {
-      if (!c.name || !c.pattern) throw new Error("Custom liability must have name and pattern");
-      if (predefinedLiabilityNames.has(c.name))
-        throw new Error(`"${c.name}" collides with predefined liability name`);
-      try {
-        new RegExp(c.pattern);
-      } catch {
-        throw new Error(`Invalid regex: "${c.pattern}"`);
-      }
-      // Antibody mode: regions selection is required. Whole-sequence modes
-      // (peptide / amplicon): regions unused (whole-sequence regex), so empty
-      // list is valid.
-      // data.modality defaults to undefined until synced; treat as antibody (conservative).
-      const wholeSeq = data.modality === "peptide" || data.modality === "amplicon";
-      if (!wholeSeq && (!c.regions || c.regions.length === 0))
-        throw new Error(`Custom liability "${c.name}" must have at least one region selected`);
-    }
-
-    // Suppressed in whole-sequence modes and canonicalized to biological order, so that
-    // semantically-identical scopes yield identical args bytes and never mark the block stale.
-    const wholeSeqModality = data.modality === "peptide" || data.modality === "amplicon";
-    const selectedRegions = wholeSeqModality ? undefined : data.regions;
-    const regions =
-      selectedRegions && selectedRegions.length > 0
-        ? allRegions.filter((r) => selectedRegions.includes(r))
-        : undefined;
-
-    const params = labelFromParams(data);
-    return {
-      traceLabel:
-        data.customBlockLabel ||
-        (params ? `Sequence Liabilities (${params})` : "Sequence Liabilities"),
-      inputAnchor: data.inputAnchor,
-      // Column-id form (canonical JSON of the PlRef): the workflow stamps this exact string as
-      // the outputs' `pl7.app/inputSubset`. Absent without a filter, so unfiltered args are unchanged.
-      ...(data.filterRef !== undefined && {
-        inputFilter: createGlobalPObjectId(data.filterRef.blockId, data.filterRef.name),
-      }),
-      usePredefinedLiabilities: data.usePredefinedLiabilities,
-      disabledPredefinedLiabilities: data.disabledPredefinedLiabilities,
-      customLiabilities: data.customLiabilities,
-      regions,
-      importFileHandle: data.importFileHandle,
-      mem: data.mem,
-    };
-  })
+  .args(deriveArgs)
 
   // prerunArgs allows file import to run independently of whether inputAnchor is set
   .prerunArgs((data) => ({ importFileHandle: data.importFileHandle }))
