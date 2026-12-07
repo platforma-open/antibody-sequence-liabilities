@@ -218,6 +218,9 @@ catalogs:
     typescript:
       specifier: ~5.6.3
       version: 5.6.3
+    vitest:
+      specifier: ^4.0.7
+      version: 4.1.12
     vue:
       specifier: 3.5.44
       version: 3.5.44
@@ -336,9 +339,6 @@ importers:
       '@platforma-sdk/model':
         specifier: 'catalog:'
         version: 1.97.0
-      '@types/node':
-        specifier: '*'
-        version: 24.5.2
       typescript:
         specifier: '*'
         version: 5.6.3
@@ -352,6 +352,12 @@ importers:
       '@platforma-sdk/block-tools':
         specifier: 'catalog:'
         version: 2.22.2(@types/node@24.5.2)(supports-color@8.1.1)
+      '@types/node':
+        specifier: '*'
+        version: 24.5.2
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@types/node@24.5.2)(@vitest/coverage-istanbul@4.1.12)(vite@8.3.6(@types/node@24.5.2)(yaml@2.9.1))
 
   ui:
     dependencies:
