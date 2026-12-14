@@ -18,6 +18,9 @@ import {
 } from "@platforma-sdk/model";
 import { kind } from "@platforma-open/milaboratories.antibody-sequence-liabilities.kind";
 import { liabilityScanLabel } from "./label";
+import type { Modality } from "./liabilities";
+import { allLiabilityTypeValues, defaultDisabled, predefinedLiabilityNames } from "./liabilities";
+import { applyParams, DEFAULT_USE_PREDEFINED_LIABILITIES, deriveTemplateParams } from "./params";
 export type * from "@milaboratories/helpers";
 
 // The custom-liability shape is part of the kind's init-params contract, so the
@@ -27,8 +30,8 @@ export type {
   Fixability,
   RiskLevel,
 } from "@platforma-open/milaboratories.antibody-sequence-liabilities.kind";
-
-export type Modality = "antibody" | "peptide" | "amplicon";
+export type { Modality } from "./liabilities";
+export { liabilityTypes } from "./liabilities";
 
 /** As main.py writes it into non-canonical-regions.json. */
 export type NonCanonicalReport = {
@@ -77,139 +80,6 @@ export type BlockData = {
 type BlockDataV1 = BlockData & {
   defaultBlockLabel: string;
 };
-
-export const liabilityTypes: {
-  value: string;
-  label: string;
-  pattern: string;
-  riskLevel: "Low" | "Medium" | "High";
-  fixability: "easily_fixable" | "fixable" | "hard_to_fix" | "structural";
-  enabledByDefault: boolean;
-  /** Modalities for which this rule is offered. */
-  applicableTo: Modality[];
-}[] = [
-  {
-    value: "Deamidation (N[GS])",
-    label: "Deamidation (N[GS])",
-    pattern: "N[GS]",
-    riskLevel: "High",
-    fixability: "fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Fragmentation (DP)",
-    label: "Fragmentation (DP)",
-    pattern: "DP",
-    riskLevel: "High",
-    fixability: "fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Isomerization (D[DGHST])",
-    label: "Isomerization (D[DGHST])",
-    pattern: "D[DGHST]",
-    riskLevel: "High",
-    fixability: "fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "N-linked Glycosylation (N[^P][ST])",
-    label: "N-linked Glycosylation (N[^P][ST])",
-    pattern: "N[^P][ST]",
-    riskLevel: "High",
-    fixability: "fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody"],
-  },
-  {
-    value: "Deamidation (N[AHNT])",
-    label: "Deamidation (N[AHNT])",
-    pattern: "N[AHNT]",
-    riskLevel: "Medium",
-    fixability: "easily_fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Hydrolysis (NP)",
-    label: "Hydrolysis (NP)",
-    pattern: "NP",
-    riskLevel: "Medium",
-    fixability: "fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Fragmentation (TS)",
-    label: "Fragmentation (TS)",
-    pattern: "TS",
-    riskLevel: "Medium",
-    fixability: "fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody"],
-  },
-  {
-    value: "Tryptophan Oxidation (W)",
-    label: "Tryptophan Oxidation (W)",
-    pattern: "W",
-    riskLevel: "Medium",
-    fixability: "easily_fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Methionine Oxidation (M)",
-    label: "Methionine Oxidation (M)",
-    pattern: "M",
-    riskLevel: "Medium",
-    fixability: "easily_fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Deamidation ([STK]N)",
-    label: "Deamidation ([STK]N)",
-    pattern: "[STK]N",
-    riskLevel: "Low",
-    fixability: "easily_fixable",
-    enabledByDefault: true,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Integrin binding",
-    label: "Integrin binding",
-    pattern: "RGD|RYD|KGD|NGR|LDV|DGE|GPR",
-    riskLevel: "Low",
-    fixability: "easily_fixable",
-    enabledByDefault: false,
-    applicableTo: ["antibody", "peptide"],
-  },
-  {
-    value: "Missing Cysteines",
-    label: "Missing Cysteines",
-    pattern: "—",
-    riskLevel: "High",
-    fixability: "structural",
-    enabledByDefault: true,
-    applicableTo: ["antibody"],
-  },
-  {
-    value: "Extra Cysteines",
-    label: "Extra Cysteines",
-    pattern: "—",
-    riskLevel: "High",
-    fixability: "hard_to_fix",
-    enabledByDefault: true,
-    applicableTo: ["antibody"],
-  },
-];
-
-const defaultDisabled = liabilityTypes.filter((l) => !l.enabledByDefault).map((l) => l.value);
-const allLiabilityTypeValues = liabilityTypes.map((l) => l.value);
-const predefinedLiabilityNames = new Set(allLiabilityTypeValues);
 
 /** Entity-axis domain key by which a producer declares which kind of repertoire it made. */
 const MODALITY_DOMAIN_KEY = "pl7.app/modality";
@@ -264,7 +134,62 @@ export function labelFromParams(data: BlockData): string {
   });
 }
 
-const dataModel = new DataModelBuilder({ kind })
+/** The args the workflow runs with. */
+export function deriveArgs(data: BlockData) {
+  if (!data.inputAnchor) throw new Error("Input anchor is required");
+
+  const customs = data.customLiabilities ?? [];
+  const customNames = customs.map((c) => c.name);
+  if (customNames.length !== new Set(customNames).size)
+    throw new Error("Duplicate custom liability names");
+  for (const c of customs) {
+    if (!c.name || !c.pattern) throw new Error("Custom liability must have name and pattern");
+    if (predefinedLiabilityNames.has(c.name))
+      throw new Error(`"${c.name}" collides with predefined liability name`);
+    try {
+      new RegExp(c.pattern);
+    } catch {
+      throw new Error(`Invalid regex: "${c.pattern}"`);
+    }
+    // Antibody mode: regions selection is required. Whole-sequence modes
+    // (peptide / amplicon): regions unused (whole-sequence regex), so empty
+    // list is valid.
+    // data.modality defaults to undefined until synced; treat as antibody (conservative).
+    const wholeSeq = data.modality === "peptide" || data.modality === "amplicon";
+    if (!wholeSeq && (!c.regions || c.regions.length === 0))
+      throw new Error(`Custom liability "${c.name}" must have at least one region selected`);
+  }
+
+  // Suppressed in whole-sequence modes and canonicalized to biological order, so that
+  // semantically-identical scopes yield identical args bytes and never mark the block stale.
+  const wholeSeqModality = data.modality === "peptide" || data.modality === "amplicon";
+  const selectedRegions = wholeSeqModality ? undefined : data.regions;
+  const regions =
+    selectedRegions && selectedRegions.length > 0
+      ? allRegions.filter((r) => selectedRegions.includes(r))
+      : undefined;
+
+  const params = labelFromParams(data);
+  return {
+    traceLabel:
+      data.customBlockLabel ||
+      (params ? `Sequence Liabilities (${params})` : "Sequence Liabilities"),
+    inputAnchor: data.inputAnchor,
+    // Column-id form (canonical JSON of the PlRef): the workflow stamps this exact string as
+    // the outputs' `pl7.app/inputSubset`. Absent without a filter, so unfiltered args are unchanged.
+    ...(data.filterRef !== undefined && {
+      inputFilter: createGlobalPObjectId(data.filterRef.blockId, data.filterRef.name),
+    }),
+    usePredefinedLiabilities: data.usePredefinedLiabilities,
+    disabledPredefinedLiabilities: data.disabledPredefinedLiabilities,
+    customLiabilities: data.customLiabilities,
+    regions,
+    importFileHandle: data.importFileHandle,
+    mem: data.mem,
+  };
+}
+
+export const dataModel = new DataModelBuilder({ kind })
   .from<BlockDataV1>("v1")
   .upgradeLegacy<OldArgs, OldUiState>(({ args, uiState }) => ({
     ...args,
@@ -273,29 +198,26 @@ const dataModel = new DataModelBuilder({ kind })
   // v1 stored a label the UI derived from the liability settings; the model now
   // derives it on demand, so the stored copy is dropped.
   .migrate<BlockData>("v2", ({ defaultBlockLabel: _, ...rest }) => rest)
-  // The first group of fields is the kind's init-params contract, field for field,
-  // and `.templateParams(...)` below projects those same fields back out. `params`
-  // is optional — a block may be created without a template — so every field keeps
-  // its own default.
-  .init(({ params }) => {
-    const usePredefinedLiabilities = params?.usePredefinedLiabilities ?? true;
-    const disabledPredefinedLiabilities = params?.disabledPredefinedLiabilities ?? defaultDisabled;
-    const customLiabilities = params?.customLiabilities ?? [];
-    return {
-      inputAnchor: params?.inputAnchor,
-      filterRef: params?.filterRef,
-      usePredefinedLiabilities,
-      disabledPredefinedLiabilities,
-      customLiabilities,
-      // Undefined = scan everything, so a template that says nothing keeps the
-      // pre-contract behaviour.
-      regions: params?.regions,
-
-      // Not init params: view state. See the kind for why each group stays out.
-      customBlockLabel: "",
-      tableState: createPlDataTableStateV2(),
-    };
-  });
+  // Blocks created before the liability panel existed store no liability
+  // settings, and run as if every predefined rule were on and no custom rule
+  // were set. Writing those values in keeps them when params are applied: an
+  // absent field would take today's defaults, which switch some rules off.
+  .migrate<BlockData>("v3", (data) => ({
+    ...data,
+    usePredefinedLiabilities: data.usePredefinedLiabilities ?? true,
+    disabledPredefinedLiabilities: data.disabledPredefinedLiabilities ?? [],
+    customLiabilities: data.customLiabilities ?? [],
+  }))
+  // Defaults only: the model declares `.applyParams(...)` below, so a block built
+  // from params is `applyParams(init(), params)`. No dataset, no region scope
+  // (scan everything), the predefined rules on as `liabilityTypes` marks them.
+  .init(() => ({
+    usePredefinedLiabilities: DEFAULT_USE_PREDEFINED_LIABILITIES,
+    disabledPredefinedLiabilities: defaultDisabled,
+    customLiabilities: [],
+    customBlockLabel: "",
+    tableState: createPlDataTableStateV2(),
+  }));
 
 // Key axes of the datasets this block scans: bulk and single-cell clonotypes, and variants.
 const DATASET_KEY_AXES: ReadonlySet<string> = new Set([
@@ -306,59 +228,7 @@ const DATASET_KEY_AXES: ReadonlySet<string> = new Set([
 
 export const platforma = BlockModelV3.create({ dataModel, kind })
 
-  .args((data) => {
-    if (!data.inputAnchor) throw new Error("Input anchor is required");
-
-    const customs = data.customLiabilities ?? [];
-    const customNames = customs.map((c) => c.name);
-    if (customNames.length !== new Set(customNames).size)
-      throw new Error("Duplicate custom liability names");
-    for (const c of customs) {
-      if (!c.name || !c.pattern) throw new Error("Custom liability must have name and pattern");
-      if (predefinedLiabilityNames.has(c.name))
-        throw new Error(`"${c.name}" collides with predefined liability name`);
-      try {
-        new RegExp(c.pattern);
-      } catch {
-        throw new Error(`Invalid regex: "${c.pattern}"`);
-      }
-      // Antibody mode: regions selection is required. Whole-sequence modes
-      // (peptide / amplicon): regions unused (whole-sequence regex), so empty
-      // list is valid.
-      // data.modality defaults to undefined until synced; treat as antibody (conservative).
-      const wholeSeq = data.modality === "peptide" || data.modality === "amplicon";
-      if (!wholeSeq && (!c.regions || c.regions.length === 0))
-        throw new Error(`Custom liability "${c.name}" must have at least one region selected`);
-    }
-
-    // Suppressed in whole-sequence modes and canonicalized to biological order, so that
-    // semantically-identical scopes yield identical args bytes and never mark the block stale.
-    const wholeSeqModality = data.modality === "peptide" || data.modality === "amplicon";
-    const selectedRegions = wholeSeqModality ? undefined : data.regions;
-    const regions =
-      selectedRegions && selectedRegions.length > 0
-        ? allRegions.filter((r) => selectedRegions.includes(r))
-        : undefined;
-
-    const params = labelFromParams(data);
-    return {
-      traceLabel:
-        data.customBlockLabel ||
-        (params ? `Sequence Liabilities (${params})` : "Sequence Liabilities"),
-      inputAnchor: data.inputAnchor,
-      // Column-id form (canonical JSON of the PlRef): the workflow stamps this exact string as
-      // the outputs' `pl7.app/inputSubset`. Absent without a filter, so unfiltered args are unchanged.
-      ...(data.filterRef !== undefined && {
-        inputFilter: createGlobalPObjectId(data.filterRef.blockId, data.filterRef.name),
-      }),
-      usePredefinedLiabilities: data.usePredefinedLiabilities,
-      disabledPredefinedLiabilities: data.disabledPredefinedLiabilities,
-      customLiabilities: data.customLiabilities,
-      regions,
-      importFileHandle: data.importFileHandle,
-      mem: data.mem,
-    };
-  })
+  .args(deriveArgs)
 
   // prerunArgs allows file import to run independently of whether inputAnchor is set
   .prerunArgs((data) => ({ importFileHandle: data.importFileHandle }))
@@ -504,17 +374,9 @@ export const platforma = BlockModelV3.create({ dataModel, kind })
     ctx.prerun?.traverse({ field: "importedFile" })?.getFileHandle(),
   )
 
-  // The inverse of `init` above: the same fields, so a project exported as a
-  // template and re-applied comes back with the dataset and the liability panel it
-  // went out with.
-  .templateParams((data) => ({
-    inputAnchor: data.inputAnchor,
-    filterRef: data.filterRef,
-    usePredefinedLiabilities: data.usePredefinedLiabilities,
-    disabledPredefinedLiabilities: data.disabledPredefinedLiabilities,
-    customLiabilities: data.customLiabilities,
-    regions: data.regions,
-  }))
+  .templateParams(deriveTemplateParams)
+
+  .applyParams(applyParams)
 
   .title(() => "Sequence Liabilities")
 
