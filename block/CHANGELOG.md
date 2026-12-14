@@ -1,5 +1,13 @@
 # @platforma-open/milaboratories.antibody-sequence-liabilities
 
+## 6.8.0
+
+### Patch Changes
+
+- f04e612: The block can now take params onto an existing instance: the dataset, subset filter, liability rules and region scope are set as the params say, while the label, the uploaded rules file, the memory setting and the table view stay as they were.
+- 177b1ca: Update the block SDK (model, UI, test) to 1.97.
+- 47fcf5b: Blocks created before the liability panel existed now store the liability settings they ran with (every predefined rule on, no custom rules), so params taken from such a block keep those rules on when applied.
+
 ## 6.7.7
 
 ### Patch Changes

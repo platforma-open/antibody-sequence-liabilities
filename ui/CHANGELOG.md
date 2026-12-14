@@ -1,5 +1,15 @@
 # @platforma-open/milaboratories.antibody-sequence-liabilities.ui
 
+## 6.8.0
+
+### Patch Changes
+
+- 177b1ca: Update the block SDK (model, UI, test) to 1.97.
+- Updated dependencies [f04e612]
+- Updated dependencies [177b1ca]
+- Updated dependencies [47fcf5b]
+  - @platforma-open/milaboratories.antibody-sequence-liabilities.model@6.8.0
+
 ## 6.7.7
 
 ### Patch Changes

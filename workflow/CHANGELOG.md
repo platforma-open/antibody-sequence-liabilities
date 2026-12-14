@@ -1,5 +1,11 @@
 # @platforma-open/milaboratories.antibody-sequence-liabilities.workflow
 
+## 6.8.0
+
+### Patch Changes
+
+- 177b1ca: Update the block SDK (model, UI, test) to 1.97.
+
 ## 6.7.7
 
 ### Patch Changes
